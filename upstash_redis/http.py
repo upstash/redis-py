@@ -1,10 +1,21 @@
 import asyncio
+import inspect
 import os
 import time
 from base64 import b64decode
 from json import dumps
 from platform import python_version
-from typing import Any, Dict, List, Literal, Optional, Union, Callable, Type
+from typing import (
+    Any,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Type,
+    Union,
+)
 
 import httpx
 
@@ -13,12 +24,27 @@ from upstash_redis.errors import UpstashError
 from upstash_redis.typing import RESTResultT
 
 
+SyncTokenProvider = Callable[[], str]
+AsyncTokenProvider = Callable[[], Union[str, Awaitable[str]]]
+
+
 def make_headers(
     token: str, encoding: Optional[Literal["base64"]], allow_telemetry: bool
 ) -> Dict[str, Any]:
-    headers = {
+    return {
         "Authorization": f"Bearer {token}",
+        **make_base_headers(encoding, allow_telemetry),
     }
+
+
+def make_base_headers(
+    encoding: Optional[Literal["base64"]], allow_telemetry: bool
+) -> Dict[str, Any]:
+    """
+    Headers sent with every request, except for Authorization, which comes
+    from the client's auth headers factory.
+    """
+    headers: Dict[str, Any] = {}
 
     if encoding == "base64":
         headers["Upstash-Encoding"] = encoding
@@ -37,6 +63,62 @@ def make_headers(
         headers["Upstash-Telemetry-Platform"] = platform
 
     return headers
+
+
+SyncAuthHeaders = Callable[[], Dict[str, str]]
+AsyncAuthHeaders = Callable[[], Awaitable[Dict[str, str]]]
+
+
+def _bearer(token: str) -> Dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _token_error(error: Exception) -> UpstashError:
+    return UpstashError(f"Failed to get a token from the token function: {error}")
+
+
+def sync_auth_headers(token: Union[str, SyncTokenProvider]) -> SyncAuthHeaders:
+    """
+    Return a factory for the Authorization header: a fixed header for a string
+    token, or one built from the token function on every call.
+    """
+    if isinstance(token, str):
+        headers = _bearer(token)
+        return lambda: headers
+
+    def from_function() -> Dict[str, str]:
+        try:
+            return _bearer(token())
+        except Exception as e:
+            raise _token_error(e) from e
+
+    return from_function
+
+
+def async_auth_headers(token: Union[str, AsyncTokenProvider]) -> AsyncAuthHeaders:
+    """
+    Like `sync_auth_headers`, but the token function may also be async.
+    """
+    if isinstance(token, str):
+        headers = _bearer(token)
+
+        async def fixed() -> Dict[str, str]:
+            return headers
+
+        return fixed
+
+    async def from_function() -> Dict[str, str]:
+        try:
+            value = token()
+            return _bearer(await value if inspect.isawaitable(value) else value)
+        except Exception as e:
+            raise _token_error(e) from e
+
+    return from_function
+
+
+async def _no_auth_headers() -> Dict[str, str]:
+    return {}
 
 
 def _headers_for_attempt(headers: Dict[str, str], attempt: int) -> Dict[str, str]:
@@ -58,11 +140,13 @@ class SyncHttpClient:
         retries: int,
         retry_interval: float,
         sync_token_cb: Optional[Callable[[str], None]] = None,
+        auth_headers: SyncAuthHeaders = dict,
     ):
         self._encoding = encoding
         self._retries = retries
         self._retry_interval = retry_interval
         self._sync_token_cb = sync_token_cb
+        self._auth_headers = auth_headers
         self._client = httpx.Client(timeout=None)
 
     def execute(
@@ -79,9 +163,14 @@ class SyncHttpClient:
 
         retries = max(0, self._retries)
         for attempt in range(retries + 1):
+            # Outside the try so that a failing token function raises once
+            # instead of using up the retries.
+            attempt_headers = {**headers, **self._auth_headers()}
             try:
                 r = self._client.post(
-                    url, headers=_headers_for_attempt(headers, attempt), json=command
+                    url,
+                    headers=_headers_for_attempt(attempt_headers, attempt),
+                    json=command,
                 )
                 sync_token = r.headers.get("Upstash-Sync-Token")
                 if self._sync_token_cb and sync_token:
@@ -131,11 +220,13 @@ class AsyncHttpClient:
         retries: int,
         retry_interval: float,
         sync_token_cb: Optional[Callable[[str], None]] = None,
+        auth_headers: AsyncAuthHeaders = _no_auth_headers,
     ):
         self._encoding = encoding
         self._retries = retries
         self._retry_interval = retry_interval
         self._sync_token_cb = sync_token_cb
+        self._auth_headers = auth_headers
         self._client = httpx.AsyncClient(timeout=None)
 
     async def execute(
@@ -152,9 +243,14 @@ class AsyncHttpClient:
 
         retries = max(0, self._retries)
         for attempt in range(retries + 1):
+            # Outside the try so that a failing token function raises once
+            # instead of using up the retries.
+            attempt_headers = {**headers, **(await self._auth_headers())}
             try:
                 r = await self._client.post(
-                    url, headers=_headers_for_attempt(headers, attempt), json=command
+                    url,
+                    headers=_headers_for_attempt(attempt_headers, attempt),
+                    json=command,
                 )
                 sync_token = r.headers.get("Upstash-Sync-Token")
 
