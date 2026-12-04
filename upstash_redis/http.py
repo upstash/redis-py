@@ -29,18 +29,22 @@ AsyncTokenProvider = Callable[[], Union[str, Awaitable[str]]]
 
 
 def make_headers(
-    token: Optional[str],
-    encoding: Optional[Literal["base64"]],
-    allow_telemetry: bool,
+    token: str, encoding: Optional[Literal["base64"]], allow_telemetry: bool
+) -> Dict[str, Any]:
+    return {
+        "Authorization": f"Bearer {token}",
+        **make_base_headers(encoding, allow_telemetry),
+    }
+
+
+def make_base_headers(
+    encoding: Optional[Literal["base64"]], allow_telemetry: bool
 ) -> Dict[str, Any]:
     """
-    Build the request headers. When `token` is None (the client was given a
-    token function), no Authorization header is set here; it is added per
-    request from the function's result.
+    Headers sent with every request, except for Authorization, which comes
+    from the client's auth headers factory.
     """
     headers: Dict[str, Any] = {}
-    if token is not None:
-        headers["Authorization"] = f"Bearer {token}"
 
     if encoding == "base64":
         headers["Upstash-Encoding"] = encoding
@@ -61,12 +65,60 @@ def make_headers(
     return headers
 
 
+SyncAuthHeaders = Callable[[], Dict[str, str]]
+AsyncAuthHeaders = Callable[[], Awaitable[Dict[str, str]]]
+
+
+def _bearer(token: str) -> Dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _token_error(error: Exception) -> UpstashError:
     return UpstashError(f"Failed to get a token from the token function: {error}")
 
 
-def _with_token(headers: Dict[str, str], token: str) -> Dict[str, str]:
-    return {**headers, "Authorization": f"Bearer {token}"}
+def sync_auth_headers(token: Union[str, SyncTokenProvider]) -> SyncAuthHeaders:
+    """
+    Return a factory for the Authorization header: a fixed header for a string
+    token, or one built from the token function on every call.
+    """
+    if isinstance(token, str):
+        headers = _bearer(token)
+        return lambda: headers
+
+    def from_function() -> Dict[str, str]:
+        try:
+            return _bearer(token())
+        except Exception as e:
+            raise _token_error(e) from e
+
+    return from_function
+
+
+def async_auth_headers(token: Union[str, AsyncTokenProvider]) -> AsyncAuthHeaders:
+    """
+    Like `sync_auth_headers`, but the token function may also be async.
+    """
+    if isinstance(token, str):
+        headers = _bearer(token)
+
+        async def fixed() -> Dict[str, str]:
+            return headers
+
+        return fixed
+
+    async def from_function() -> Dict[str, str]:
+        try:
+            value = token()
+            return _bearer(await value if inspect.isawaitable(value) else value)
+        except Exception as e:
+            raise _token_error(e) from e
+
+    return from_function
+
+
+async def _no_auth_headers() -> Dict[str, str]:
+    return {}
 
 
 def _headers_for_attempt(headers: Dict[str, str], attempt: int) -> Dict[str, str]:
@@ -88,23 +140,14 @@ class SyncHttpClient:
         retries: int,
         retry_interval: float,
         sync_token_cb: Optional[Callable[[str], None]] = None,
-        token_provider: Optional[SyncTokenProvider] = None,
+        auth_headers: SyncAuthHeaders = dict,
     ):
         self._encoding = encoding
         self._retries = retries
         self._retry_interval = retry_interval
         self._sync_token_cb = sync_token_cb
-        self._token_provider = token_provider
+        self._auth_headers = auth_headers
         self._client = httpx.Client(timeout=None)
-
-    def _resolve_headers(self, headers: Dict[str, str]) -> Dict[str, str]:
-        if self._token_provider is None:
-            return headers
-        try:
-            token = self._token_provider()
-        except Exception as e:
-            raise _token_error(e) from e
-        return _with_token(headers, token)
 
     def execute(
         self,
@@ -120,9 +163,9 @@ class SyncHttpClient:
 
         retries = max(0, self._retries)
         for attempt in range(retries + 1):
-            # Resolved outside the try so that a failing token function
-            # raises once instead of using up the retries.
-            attempt_headers = self._resolve_headers(headers)
+            # Outside the try so that a failing token function raises once
+            # instead of using up the retries.
+            attempt_headers = {**headers, **self._auth_headers()}
             try:
                 r = self._client.post(
                     url,
@@ -177,25 +220,14 @@ class AsyncHttpClient:
         retries: int,
         retry_interval: float,
         sync_token_cb: Optional[Callable[[str], None]] = None,
-        token_provider: Optional[AsyncTokenProvider] = None,
+        auth_headers: AsyncAuthHeaders = _no_auth_headers,
     ):
         self._encoding = encoding
         self._retries = retries
         self._retry_interval = retry_interval
         self._sync_token_cb = sync_token_cb
-        self._token_provider = token_provider
+        self._auth_headers = auth_headers
         self._client = httpx.AsyncClient(timeout=None)
-
-    async def _resolve_headers(self, headers: Dict[str, str]) -> Dict[str, str]:
-        if self._token_provider is None:
-            return headers
-        try:
-            token = self._token_provider()
-            if inspect.isawaitable(token):
-                token = await token
-        except Exception as e:
-            raise _token_error(e) from e
-        return _with_token(headers, token)  # type: ignore[arg-type]
 
     async def execute(
         self,
@@ -211,9 +243,9 @@ class AsyncHttpClient:
 
         retries = max(0, self._retries)
         for attempt in range(retries + 1):
-            # Resolved outside the try so that a failing token function
-            # raises once instead of using up the retries.
-            attempt_headers = await self._resolve_headers(headers)
+            # Outside the try so that a failing token function raises once
+            # instead of using up the retries.
+            attempt_headers = {**headers, **(await self._auth_headers())}
             try:
                 r = await self._client.post(
                     url,

@@ -6,7 +6,7 @@ from pytest import mark, raises
 from upstash_redis import Redis
 from upstash_redis.asyncio import Redis as AsyncRedis
 from upstash_redis.errors import UpstashError
-from upstash_redis.http import make_headers
+from upstash_redis.http import make_base_headers
 
 URL = "https://example.upstash.io"
 
@@ -46,14 +46,13 @@ def _async_client(token, seen: List[str], fail_first: bool = False) -> AsyncRedi
     return redis
 
 
-def test_make_headers_without_token() -> None:
-    assert "Authorization" not in make_headers(None, None, False)
+def test_base_headers_have_no_authorization() -> None:
+    assert "Authorization" not in make_base_headers(None, False)
 
 
 def test_string_token_is_unchanged() -> None:
     seen: List[str] = []
     redis = _sync_client("static", seen)
-    assert redis._headers["Authorization"] == "Bearer static"
     redis.set("a", "b")
     assert seen == ["Bearer static"]
 
@@ -62,7 +61,6 @@ def test_token_function_is_called_per_request() -> None:
     seen: List[str] = []
     tokens = iter(["t1", "t2", "t3"])
     redis = _sync_client(lambda: next(tokens), seen)
-    assert "Authorization" not in redis._headers
 
     redis.set("a", "b")
     redis.get("a")

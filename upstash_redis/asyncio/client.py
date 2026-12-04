@@ -11,7 +11,12 @@ from upstash_redis.commands import (
     PipelineVectorCommands,
 )
 from upstash_redis.format import cast_response
-from upstash_redis.http import make_headers, AsyncHttpClient, AsyncTokenProvider
+from upstash_redis.http import (
+    make_base_headers,
+    AsyncHttpClient,
+    AsyncTokenProvider,
+    async_auth_headers,
+)
 from upstash_redis.typing import RESTResultT
 
 
@@ -62,10 +67,7 @@ class Redis(AsyncCommands):
         # self._allow_telemetry and self._headers need to stay in this class
         # for compatibility with the ratelimit library.
         self._allow_telemetry = allow_telemetry
-        token_provider = None if isinstance(token, str) else token
-        self._headers = make_headers(
-            token if isinstance(token, str) else None, rest_encoding, allow_telemetry
-        )
+        self._headers = make_base_headers(rest_encoding, allow_telemetry)
 
         self._json = AsyncJsonCommands(self)
         self._search = AsyncSearchCommands(self)
@@ -75,7 +77,7 @@ class Redis(AsyncCommands):
             retries=rest_retries,
             retry_interval=rest_retry_interval,
             sync_token_cb=self._update_sync_token,
-            token_provider=token_provider,
+            auth_headers=async_auth_headers(token),
         )
 
     @property
