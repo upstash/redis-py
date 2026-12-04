@@ -257,6 +257,29 @@ print(result)
 # prints [True, 2, '2']
 ```
 
+# Short-lived tokens
+
+Instead of a token string, you can pass a function that returns one. The client calls it before every
+HTTP request, retries included, so it fits tokens that expire, such as OIDC tokens. The function should
+cache the token itself and return the cached value until it is about to expire.
+
+```py
+from upstash_redis import Redis
+
+redis = Redis(url="UPSTASH_REDIS_REST_URL", token=get_token)
+```
+
+The async client also accepts an `async` function:
+
+```py
+from upstash_redis.asyncio import Redis
+
+redis = Redis(url="UPSTASH_REDIS_REST_URL", token=get_token_async)
+```
+
+If the function raises, the command fails with an `UpstashError` whose `__cause__` is the original error.
+It is not retried.
+
 # Telemetry
 
 This library sends anonymous telemetry data to help us improve your experience.

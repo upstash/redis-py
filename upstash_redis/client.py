@@ -1,5 +1,5 @@
 from os import environ
-from typing import Any, List, Literal, Optional, Type, Dict, Callable
+from typing import Any, List, Literal, Optional, Type, Dict, Callable, Union
 
 from upstash_redis.commands import (
     Commands,
@@ -11,7 +11,7 @@ from upstash_redis.commands import (
     PipelineVectorCommands,
 )
 from upstash_redis.format import cast_response
-from upstash_redis.http import make_headers, SyncHttpClient
+from upstash_redis.http import make_headers, SyncHttpClient, SyncTokenProvider
 from upstash_redis.typing import RESTResultT
 
 
@@ -36,7 +36,7 @@ class Redis(Commands):
     def __init__(
         self,
         url: str,
-        token: str,
+        token: Union[str, SyncTokenProvider],
         rest_encoding: Optional[Literal["base64"]] = "base64",
         rest_retries: int = 1,
         rest_retry_interval: float = 3,  # Seconds.
@@ -47,7 +47,9 @@ class Redis(Commands):
         Creates a new blocking Redis client.
 
         :param url: UPSTASH_REDIS_REST_URL in the console
-        :param token: UPSTASH_REDIS_REST_TOKEN in the console
+        :param token: UPSTASH_REDIS_REST_TOKEN in the console, or a function returning a
+            short-lived token. The function is called before every HTTP request (retries
+            included), so it should cache the token itself.
         :param rest_encoding: the encoding that can be used by the REST API to parse the response before sending it
         :param rest_retries: how many times an HTTP request will be retried if it fails
         :param rest_retry_interval: how many seconds will be waited between each retry
@@ -62,7 +64,10 @@ class Redis(Commands):
         # self._allow_telemetry and self._headers need to stay in this class
         # for compatibility with the ratelimit library.
         self._allow_telemetry = allow_telemetry
-        self._headers = make_headers(token, rest_encoding, allow_telemetry)
+        token_provider = None if isinstance(token, str) else token
+        self._headers = make_headers(
+            token if isinstance(token, str) else None, rest_encoding, allow_telemetry
+        )
 
         self._json = JsonCommands(self)
         self._search = SearchCommands(self)
@@ -72,6 +77,7 @@ class Redis(Commands):
             retries=rest_retries,
             retry_interval=rest_retry_interval,
             sync_token_cb=self._update_sync_token,
+            token_provider=token_provider,
         )
 
     @property
