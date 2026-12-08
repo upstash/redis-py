@@ -5864,7 +5864,7 @@ class JsonCommands:
         command: List = ["JSON.ARRAPPEND", key, path]
         for value in values:
             if isinstance(value, str):
-                command.append(f'"{value}"')
+                command.append(json.dumps(value, ensure_ascii=False))
             else:
                 command.append(value)
 
@@ -5881,7 +5881,7 @@ class JsonCommands:
         See https://redis.io/commands/json.arrindex
         """
         if isinstance(value, str):
-            value = f'"{value}"'
+            value = json.dumps(value, ensure_ascii=False)
 
         command: List = ["JSON.ARRINDEX", key, path, value, start, stop]
 
@@ -5900,7 +5900,7 @@ class JsonCommands:
         command: List = ["JSON.ARRINSERT", key, path, index]
         for value in values:
             if isinstance(value, str):
-                command.append(f'"{value}"')
+                command.append(json.dumps(value, ensure_ascii=False))
             else:
                 command.append(value)
 
@@ -5994,7 +5994,7 @@ class JsonCommands:
         See https://redis.io/commands/json.merge
         """
         if isinstance(value, str):
-            value = f'"{value}"'
+            value = json.dumps(value, ensure_ascii=False)
 
         command: List = ["JSON.MERGE", key, path, value]
 
@@ -6025,7 +6025,7 @@ class JsonCommands:
 
         for key, path, value in key_path_value_tuples:
             if isinstance(value, str):
-                value = f'"{value}"'
+                value = json.dumps(value, ensure_ascii=False)
 
             command.extend([key, path, value])
 
@@ -6101,7 +6101,7 @@ class JsonCommands:
         See https://redis.io/commands/json.set
         """
         if isinstance(value, str):
-            value = f'"{value}"'
+            value = json.dumps(value, ensure_ascii=False)
 
         command: List = ["JSON.SET", key, path, value]
 
@@ -6118,7 +6118,12 @@ class JsonCommands:
 
         See https://redis.io/commands/json.strappend
         """
-        command: List = ["JSON.STRAPPEND", key, path, f'"{value}"']
+        command: List = [
+            "JSON.STRAPPEND",
+            key,
+            path,
+            json.dumps(value, ensure_ascii=False),
+        ]
 
         return self.client.execute(command=command)
 
