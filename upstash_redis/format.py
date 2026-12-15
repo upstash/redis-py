@@ -205,10 +205,16 @@ def format_zadd(res, command, _):
 
 
 def format_sorted_set_response_with_score(res, command, client):
-    with_scores = "WITHSCORES" in command
-    if with_scores:
-        return format_sorted_set_response(res, command, client)
+    name = command[0]
+    if name in {"ZDIFF", "ZINTER", "ZUNION"}:
+        options_start = 2 + int(command[1])
+    elif name == "ZRANDMEMBER":
+        options_start = 3
+    else:
+        options_start = 4
 
+    if any(str(option).upper() == "WITHSCORES" for option in command[options_start:]):
+        return format_sorted_set_response(res, command, client)
     return res
 
 

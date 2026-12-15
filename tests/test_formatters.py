@@ -1,4 +1,7 @@
+import pytest
+
 from upstash_redis.format import (
+    cast_response,
     to_optional_float_list,
     format_geo_search_response,
     format_geopos,
@@ -301,3 +304,23 @@ def test_format_search_describe_response_with_all_options() -> None:
 def test_format_search_count_response() -> None:
     # Test count response with int
     assert format_search_count_response(42, None, None) == CountResult(count=42)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["ZRANGE", "WITHSCORES", 0, -1],
+        ["ZRANGEBYSCORE", "WITHSCORES", 0, 10],
+        ["ZREVRANGE", "WITHSCORES", 0, -1],
+        ["ZREVRANGEBYSCORE", "WITHSCORES", 10, 0],
+        ["ZRANDMEMBER", "WITHSCORES", 2],
+        ["ZDIFF", 2, "first", "WITHSCORES"],
+        ["ZINTER", 2, "first", "WITHSCORES"],
+        ["ZUNION", 2, "first", "WITHSCORES"],
+    ],
+)
+def test_sorted_set_key_named_withscores_does_not_enable_scores(command):
+    assert cast_response(command, ["alice", "bob"], None) == ["alice", "bob"]
+    assert cast_response([*command, "WITHSCORES"], ["alice", "2"], None) == [
+        ("alice", 2.0)
+    ]
