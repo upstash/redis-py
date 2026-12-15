@@ -179,12 +179,24 @@ def format_zscore(res, _, __):
 
 
 def format_search(res, command, _):
-    withdist = "WITHDIST" in command
-    withhash = "WITHHASH" in command
-    withcoord = "WITHCOORD" in command
+    if not isinstance(res, list):
+        return res
+
+    name = command[0]
+    if name == "GEOSEARCH":
+        shape = 4 if str(command[2]).upper() == "FROMMEMBER" else 5
+        options_start = shape + (4 if str(command[shape]).upper() == "BYBOX" else 3)
+    elif name in {"GEORADIUSBYMEMBER", "GEORADIUSBYMEMBER_RO"}:
+        options_start = 5
+    else:
+        options_start = 6
+
+    options = {str(option).upper() for option in command[options_start:]}
+    withdist = "WITHDIST" in options
+    withhash = "WITHHASH" in options
+    withcoord = "WITHCOORD" in options
     if withdist or withhash or withcoord:
         return format_geo_search_response(res, withdist, withhash, withcoord)
-
     return res
 
 

@@ -1,4 +1,7 @@
+import pytest
+
 from upstash_redis.format import (
+    cast_response,
     to_optional_float_list,
     format_geo_search_response,
     format_geopos,
@@ -301,3 +304,26 @@ def test_format_search_describe_response_with_all_options() -> None:
 def test_format_search_count_response() -> None:
     # Test count response with int
     assert format_search_count_response(42, None, None) == CountResult(count=42)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["GEORADIUS", "WITHDIST", 1, 2, 3, "km"],
+        ["GEORADIUS_RO", "WITHDIST", 1, 2, 3, "km"],
+        ["GEORADIUSBYMEMBER", "places", "WITHHASH", 3, "km"],
+        ["GEORADIUSBYMEMBER_RO", "places", "WITHHASH", 3, "km"],
+        ["GEOSEARCH", "places", "FROMMEMBER", "WITHCOORD", "BYRADIUS", 3, "km"],
+        ["GEOSEARCH", "WITHCOORD", "FROMLONLAT", 1, 2, "BYBOX", 3, 4, "km"],
+    ],
+)
+def test_geo_identifiers_do_not_enable_response_options(command):
+    assert cast_response(command, ["park"], None) == ["park"]
+    assert cast_response([*command, "WITHDIST"], [["park", "2.5"]], None) == [
+        GeoSearchResult(member="park", distance=2.5)
+    ]
+
+
+def test_geo_store_destination_does_not_enable_response_options():
+    command = ["GEORADIUS", "places", 1, 2, 3, "km", "STORE", "WITHCOORD"]
+    assert cast_response(command, 2, None) == 2
