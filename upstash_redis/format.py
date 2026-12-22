@@ -189,7 +189,7 @@ def format_search(res, command, _):
 
 
 def format_hrandfield(res, command, client):
-    with_values = "WITHVALUES" in command
+    with_values = len(command) > 3 and command[3] == "WITHVALUES"
     if with_values:
         return to_dict(res, command, client)
 

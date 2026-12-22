@@ -2,6 +2,7 @@ from upstash_redis.format import (
     to_optional_float_list,
     format_geo_search_response,
     format_geopos,
+    format_hrandfield,
     format_time,
     to_dict,
     string_to_json,
@@ -161,6 +162,17 @@ def test_format_geo_positions() -> None:
         (3.1, 4.2),
         None,
     ]
+
+
+def test_format_hrandfield_with_option_named_key() -> None:
+    command = ["HRANDFIELD", "WITHVALUES"]
+    assert format_hrandfield("field", command, None) == "field"
+    assert format_hrandfield(["a", "b"], [*command, 2], None) == ["a", "b"]
+
+
+def test_format_hrandfield_with_values() -> None:
+    command = ["HRANDFIELD", "hash", 1, "WITHVALUES"]
+    assert format_hrandfield(["a", "1"], command, None) == {"a": "1"}
 
 
 def test_format_server_time() -> None:
