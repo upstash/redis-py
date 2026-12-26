@@ -197,7 +197,16 @@ def format_hrandfield(res, command, client):
 
 
 def format_zadd(res, command, _):
-    incr = "INCR" in command
+    # Options precede the first numeric score and member pair.
+    options_end = next(
+        (
+            i
+            for i in range(2, len(command))
+            if command[i] not in ("NX", "XX", "GT", "LT", "CH", "INCR")
+        ),
+        len(command),
+    )
+    incr = "INCR" in command[2:options_end]
     if incr:
         return float(res) if res is not None else res
 
