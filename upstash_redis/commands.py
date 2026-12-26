@@ -4390,7 +4390,7 @@ class Commands:
         """
 
         if (ex or px or exat or pxat or persist) and not number_are_not_none(
-            ex, px, exat, pxat, persist, number=1
+            ex, px, exat, pxat, True if persist else None, number=1
         ):
             raise Exception("Exactly one of the expiration settings must be specified.")
 
@@ -4408,7 +4408,7 @@ class Commands:
         if pxat is not None:
             command.extend(["PXAT", pxat])
 
-        if persist is not None:
+        if persist:
             command.append("PERSIST")
 
         return self.execute(command)
