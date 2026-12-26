@@ -6341,14 +6341,10 @@ class SearchIndexCommands:
                 break
 
         if select is not None:
-            if not select:
+            selected_fields = [field for field, selected in select.items() if selected]
+            if not selected_fields:
                 command.append("NOCONTENT")
             else:
-                selected_fields = []
-                for field, selected in select.items():
-                    if selected:
-                        selected_fields.append(field)
-
                 command.extend(("SELECT", len(selected_fields), *selected_fields))
 
         if highlight:
