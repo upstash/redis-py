@@ -1,5 +1,9 @@
-from pytest import raises
+from datetime import timedelta
+from unittest.mock import patch
 
+from pytest import mark, raises
+
+from upstash_redis.commands import Commands
 from upstash_redis.utils import (
     handle_georadius_write_exceptions,
     handle_geosearch_exceptions,
@@ -362,3 +366,23 @@ def test_handle_zrangebylex_with_offset_and_count() -> None:
         offset=0,
         count=1,
     )
+
+
+@mark.parametrize(
+    "duration, expected",
+    [
+        (timedelta(milliseconds=1001), 1001),
+        (timedelta(milliseconds=1001, microseconds=999), 1001),
+        (timedelta(microseconds=-1500), -1),
+    ],
+)
+def test_millisecond_expirations(duration: timedelta, expected: int) -> None:
+    client = Commands()
+    with patch.object(client, "execute") as execute:
+        client.pexpire("key", duration)
+        execute.assert_called_once_with(["PEXPIRE", "key", expected])
+        execute.reset_mock()
+        client.hpexpire("key", "field", duration)
+        execute.assert_called_once_with(
+            ["HPEXPIRE", "key", expected, "FIELDS", 1, "field"]
+        )
