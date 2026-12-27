@@ -41,6 +41,12 @@ from upstash_redis.utils import (
 ResponseT = Union[Awaitable, Any]
 
 
+def _to_milliseconds(duration: datetime.timedelta) -> int:
+    # Use integer arithmetic and truncate fractional milliseconds toward zero.
+    milliseconds = abs(duration) // datetime.timedelta(milliseconds=1)
+    return -milliseconds if duration < datetime.timedelta(0) else milliseconds
+
+
 class Commands:
     def execute(self, command: List) -> ResponseT:
         raise NotImplementedError("execute")
@@ -524,7 +530,7 @@ class Commands:
         See https://redis.io/commands/hexpire
         """
         if isinstance(milliseconds, datetime.timedelta):
-            milliseconds = int(milliseconds.total_seconds() * 1000)
+            milliseconds = _to_milliseconds(milliseconds)
 
         command: List = ["HPEXPIRE", key, milliseconds]
 
@@ -889,8 +895,7 @@ class Commands:
         """
 
         if isinstance(milliseconds, datetime.timedelta):
-            # Total seconds returns float, so this is OK.
-            milliseconds = int(milliseconds.total_seconds() * 1000)
+            milliseconds = _to_milliseconds(milliseconds)
 
         command: List = ["PEXPIRE", key, milliseconds]
 
