@@ -59,8 +59,6 @@ class ChatModel:
 redis = Redis.from_env()
 chat = ChatModel(redis)
 
-chat.redis.flushall()
-
 # You can acquire the userid from an authentication service
 # or from the session cookie
 userid = "myid"
@@ -87,12 +85,12 @@ print("chat_ids:", chat_ids)
 print("chat 1 messages:", chat.get_chat_messages(chatid_1))
 print("chat 2 messages:", chat.get_chat_messages(chatid_2))
 
-# Delete the first chat
+# Delete the user with all of their chats
 chat.delete_user(userid)
 
 print("chatids after deletion:", chat.get_user_chats(userid))
 
-# Output
+# Output on an empty database
 # chatid_1: 1
 # chatid_2: 2
 # chat_ids: ['2', '1']

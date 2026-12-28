@@ -37,8 +37,8 @@ class TaskQueue:
         return self.redis.rpop(f"scan:completed:{clientid}", 99999)  # type: ignore
 
     def start_scan(self) -> Optional[Tuple[str, str]]:
-        # Pop task from the waiting list and add it to the running list
-        task: str | None = self.redis.rpop("scan:waiting")  # type: ignore
+        # Pop the oldest task from the waiting list and add it to the running list
+        task: str | None = self.redis.lpop("scan:waiting")  # type: ignore
 
         if task is None:
             # No task to run
